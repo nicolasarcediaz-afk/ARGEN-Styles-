@@ -1,0 +1,615 @@
+import React, { useMemo, useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import {
+  Calendar,
+  Clock,
+  Scissors,
+  Users,
+  Home,
+  Star,
+  Search,
+  DollarSign,
+  ChevronRight,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+
+// BarberPro — Argen Styles
+// Esta versión corrige errores de JSX no cerrado y asegura que todos los SelectTrigger
+// contengan SelectValue con texto o placeholder. También mantiene a "Pool German" como
+// barbero por defecto.
+
+const BARBERSHOP_NAME = "Argen Styles";
+
+const BARBERS = [
+  {
+    id: "b1",
+    name: "Pool German",
+    avatar:
+      "https://images.unsplash.com/photo-1607746882042-944635dfe10e?q=80&w=400&auto=format&fit=crop",
+    rating: 4.9,
+    tags: ["Cortes modernos", "Fade", "Barba"],
+    priceLevel: 1,
+  },
+  {
+    id: "b2",
+    name: "Lucho",
+    avatar:
+      "https://images.unsplash.com/photo-1547425260-76bcadfb4f2c?q=80&w=400&auto=format&fit=crop",
+    rating: 4.7,
+    tags: ["Clásicos", "Niños", "Perfilado"],
+    priceLevel: 1,
+  },
+  {
+    id: "b3",
+    name: "Valeria",
+    avatar:
+      "https://images.unsplash.com/photo-1522335789203-aabd1fc54bc9?q=80&w=400&auto=format&fit=crop",
+    rating: 5.0,
+    tags: ["Diseños", "Tijera", "Color"],
+    priceLevel: 2,
+  },
+];
+
+const SERVICES = [
+  { id: "s1", name: "Corte clásico", minutes: 35, price: 12 },
+  { id: "s2", name: "Fade + acabado", minutes: 45, price: 14 },
+  { id: "s3", name: "Arreglo de barba", minutes: 25, price: 10 },
+  { id: "s4", name: "Corte + barba", minutes: 60, price: 15 },
+  { id: "s5", name: "Diseño + color (parcial)", minutes: 70, price: 15 },
+];
+
+const HOURS = [
+  "09:00",
+  "09:30",
+  "10:00",
+  "10:30",
+  "11:00",
+  "11:30",
+  "12:00",
+  "12:30",
+  "15:00",
+  "15:30",
+  "16:00",
+  "16:30",
+  "17:00",
+  "17:30",
+  "18:00",
+];
+
+function currency(n) {
+  try {
+    return new Intl.NumberFormat("es-PE", { style: "currency", currency: "PEN" }).format(n);
+  } catch (e) {
+    return `S/ ${Number(n).toFixed(2)}`;
+  }
+}
+
+function computeBusySlots(appointments) {
+  const map = {};
+  for (const a of appointments) {
+    if (!a?.date || !a?.time) continue;
+    map[a.date] = map[a.date] || [];
+    map[a.date].push(a.time);
+  }
+  return map;
+}
+
+function hasOverlap(appointments, candidate) {
+  return appointments.some(
+    (x) =>
+      x.date === candidate.date &&
+      x.time === candidate.time &&
+      x.barber?.id === candidate.barber?.id
+  );
+}
+
+// Dev-time assertions / small tests
+if (typeof window !== "undefined") {
+  console.assert(BARBERS.length >= 1, "Debe existir al menos un barbero");
+  console.assert(SERVICES.length >= 1, "Debe existir al menos un servicio");
+  console.assert(HOURS.length >= 1, "Debe existir al menos un horario");
+  // computeBusySlots + hasOverlap tests
+  const sample = [{ id: "t1", date: "2025-08-25", time: "10:00", barber: { id: "b1" } }];
+  const busy = computeBusySlots(sample);
+  console.assert(Array.isArray(busy["2025-08-25"]) && busy["2025-08-25"].includes("10:00"), "computeBusySlots test failed");
+  console.assert(hasOverlap(sample, { date: "2025-08-25", time: "10:00", barber: { id: "b1" } }), "hasOverlap test failed");
+}
+
+function PriceDots({ level = 1 }) {
+  return (
+    <div className="flex gap-1 items-center" title={`Nivel de precio: ${level}/4`}>
+      {Array.from({ length: 4 }).map((_, i) => (
+        <div key={i} className={`h-2 w-2 rounded-full ${i < level ? "bg-amber-600" : "bg-neutral-300"}`} />
+      ))}
+    </div>
+  );
+}
+
+function Navbar({ view, onChange }) {
+  const navItems = [
+    { id: "home", label: "Inicio", icon: Home },
+    { id: "book", label: "Reservar", icon: Calendar },
+    { id: "barbers", label: "Barberos", icon: Users },
+    { id: "services", label: "Servicios", icon: Scissors },
+    { id: "dashboard", label: "Panel", icon: Star },
+  ];
+
+  const currentLabel = navItems.find((n) => n.id === view)?.label || "Selecciona";
+
+  return (
+    <div className="sticky top-0 z-40 backdrop-blur bg-white/70 border-b">
+      <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <div className="size-9 rounded-2xl bg-neutral-900 text-white grid place-items-center font-bold">AS</div>
+          <span className="font-semibold tracking-tight">{BARBERSHOP_NAME}</span>
+        </div>
+
+        <div className="hidden md:flex gap-1">
+          {navItems.map(({ id, label, icon: Icon }) => (
+            <Button key={id} variant={view === id ? "default" : "ghost"} className="rounded-2xl" onClick={() => onChange(id)}>
+              <Icon className="mr-2 size-4" /> {label}
+            </Button>
+          ))}
+        </div>
+
+        <div className="md:hidden">
+          <Select value={view} onValueChange={onChange}>
+            <SelectTrigger className="w-[160px] rounded-2xl">
+              <SelectValue>{currentLabel}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {navItems.map(({ id, label }) => (
+                <SelectItem key={id} value={id}>{label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BarberCard({ barber, onPick }) {
+  return (
+    <motion.div layout initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+      <Card className="rounded-2xl shadow-sm hover:shadow-md transition">
+        <CardHeader className="flex-row items-center gap-4">
+          <img src={barber.avatar} alt={barber.name} className="size-16 rounded-2xl object-cover" />
+          <div className="flex-1">
+            <CardTitle className="text-lg">{barber.name}</CardTitle>
+            <CardDescription className="flex items-center gap-2 mt-1">
+              <Star className="size-4" /> {barber.rating.toFixed(1)}
+              <span className="mx-2">•</span>
+              <PriceDots level={barber.priceLevel} />
+            </CardDescription>
+            <div className="mt-2 flex gap-1 flex-wrap">
+              {barber.tags.map((t) => (
+                <Badge key={t} variant="secondary" className="rounded-xl">{t}</Badge>
+              ))}
+            </div>
+          </div>
+          <Button className="rounded-xl" onClick={() => onPick(barber)}>
+            Elegir <ChevronRight className="ml-2 size-4" />
+          </Button>
+        </CardHeader>
+      </Card>
+    </motion.div>
+  );
+}
+
+function ServiceCard({ service, selected, onToggle }) {
+  return (
+    <motion.div layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
+      <Card onClick={() => onToggle(service)} className={`rounded-2xl cursor-pointer shadow-sm hover:shadow-md transition border-2 ${selected ? "border-amber-600" : "border-transparent"}`}>
+        <CardHeader>
+          <CardTitle className="text-base flex items-center justify-between">
+            <span>{service.name}</span>
+            <span className="text-sm font-medium">{currency(service.price)}</span>
+          </CardTitle>
+          <CardDescription className="flex items-center gap-2"><Clock className="size-4" /> {service.minutes} min</CardDescription>
+        </CardHeader>
+      </Card>
+    </motion.div>
+  );
+}
+
+function BookingForm({ selectedBarber, selectedService, onSubmit, busySlots }) {
+  const [customer, setCustomer] = useState({ name: "", phone: "" });
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [time, setTime] = useState("");
+  const [notes, setNotes] = useState("");
+
+  const isValid = selectedBarber && selectedService && customer.name && customer.phone && date && time;
+
+  const available = useMemo(() => {
+    const busy = busySlots?.[date] || [];
+    return HOURS.map((h) => ({ h, disabled: busy.includes(h) }));
+  }, [busySlots, date]);
+
+  return (
+    <Card className="rounded-2xl">
+      <CardHeader>
+        <CardTitle>Completa tu reserva</CardTitle>
+        <CardDescription>
+          {selectedBarber ? (
+            <div className="flex items-center gap-2">
+              <img src={selectedBarber.avatar} className="size-8 rounded-xl object-cover" />
+              <span className="font-medium">{selectedBarber.name}</span>
+              <span className="text-neutral-400">•</span>
+              <span>{selectedService ? selectedService.name : "Selecciona un servicio"}</span>
+            </div>
+          ) : (
+            "Elige un barbero y un servicio para continuar"
+          )}
+        </CardDescription>
+      </CardHeader>
+
+      <CardContent className="grid md:grid-cols-2 gap-4">
+        <div className="space-y-3">
+          <div className="space-y-2">
+            <Label>Nombre y apellido</Label>
+            <Input placeholder="Ej. Juan Pérez" value={customer.name} onChange={(e) => setCustomer((c) => ({ ...c, name: e.target.value }))} className="rounded-xl" />
+          </div>
+
+          <div className="space-y-2">
+            <Label>Celular</Label>
+            <Input placeholder="9XXXXXXXX" value={customer.phone} onChange={(e) => setCustomer((c) => ({ ...c, phone: e.target.value }))} className="rounded-xl" />
+          </div>
+
+          <div className="space-y-2">
+            <Label>Notas</Label>
+            <Textarea placeholder="Opcional: indicaciones, alergias, estilo deseado" className="rounded-xl" value={notes} onChange={(e) => setNotes(e.target.value)} />
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <div className="space-y-2">
+            <Label>Fecha</Label>
+            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="rounded-xl" />
+          </div>
+
+          <div className="space-y-2">
+            <Label>Hora</Label>
+            <div className="grid grid-cols-3 gap-2">
+              {available.map(({ h, disabled }) => (
+                <Button key={h} type="button" variant={time === h ? "default" : "outline"} className="rounded-xl" disabled={disabled} onClick={() => setTime(h)}>{h}</Button>
+              ))}
+            </div>
+          </div>
+
+          <div className="pt-2">
+            <Button className="w-full rounded-2xl py-6 text-base" disabled={!isValid} onClick={() => onSubmit({ customer, date, time, notes, barber: selectedBarber, service: selectedService })}>Confirmar reserva</Button>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Dashboard({ appointments }) {
+  const total = appointments.reduce((acc, a) => acc + (a.service?.price || 0), 0);
+  const byService = useMemo(() => {
+    const map = new Map();
+    appointments.forEach((a) => {
+      const name = a.service?.name || "—";
+      map.set(name, (map.get(name) || 0) + 1);
+    });
+    return [...map.entries()].sort((a, b) => b[1] - a[1]);
+  }, [appointments]);
+
+  return (
+    <div className="grid md:grid-cols-3 gap-4">
+      <Card className="rounded-2xl">
+        <CardHeader>
+          <CardTitle>Ingresos</CardTitle>
+          <CardDescription>Hoy</CardDescription>
+        </CardHeader>
+        <CardContent className="text-3xl font-bold">{currency(total)}</CardContent>
+      </Card>
+
+      <Card className="rounded-2xl md:col-span-2">
+        <CardHeader>
+          <CardTitle>Reservas</CardTitle>
+          <CardDescription>Próximas 24h</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {appointments.length === 0 && <div className="text-sm text-neutral-500">Sin reservas aún</div>}
+          {appointments.map((a) => (
+            <div key={a.id} className="p-3 rounded-xl border flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <img src={a.barber.avatar} className="size-10 rounded-xl object-cover" />
+                <div>
+                  <div className="font-medium">{a.customer.name} • {a.time} • {a.date}</div>
+                  <div className="text-sm text-neutral-500">{a.service.name}</div>
+                </div>
+              </div>
+              <div className="font-medium">{currency(a.service.price)}</div>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
+      <Card className="rounded-2xl md:col-span-3">
+        <CardHeader>
+          <CardTitle>Servicios más solicitados</CardTitle>
+          <CardDescription>Top por cantidad</CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap gap-2">
+          {byService.map(([name, qty]) => (
+            <Badge key={name} variant="secondary" className="rounded-xl px-3 py-1 text-sm">{name} • {qty}</Badge>
+          ))}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function ServicesGrid({ selected, onToggle }) {
+  const [q, setQ] = useState("");
+  const filtered = SERVICES.filter((s) => s.name.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-neutral-500" />
+          <Input placeholder="Buscar servicio..." value={q} onChange={(e) => setQ(e.target.value)} className="pl-9 rounded-xl" />
+        </div>
+      </div>
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <AnimatePresence>
+          {filtered.map((s) => (
+            <ServiceCard key={s.id} service={s} selected={selected?.id === s.id} onToggle={onToggle} />
+          ))}
+        </AnimatePresence>
+      </div>
+    </div>
+  );
+}
+
+function BarbersGrid({ onPick }) {
+  const [q, setQ] = useState("");
+  const [sort, setSort] = useState("rating");
+  const filtered = useMemo(() => {
+    const byName = BARBERS.filter((b) => b.name.toLowerCase().includes(q.toLowerCase()));
+    if (sort === "rating") return [...byName].sort((a, b) => b.rating - a.rating);
+    if (sort === "price") return [...byName].sort((a, b) => a.priceLevel - b.priceLevel);
+    return byName;
+  }, [q, sort]);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col md:flex-row gap-2 md:items-center">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-neutral-500" />
+          <Input placeholder="Buscar barbero..." value={q} onChange={(e) => setQ(e.target.value)} className="pl-9 rounded-xl" />
+        </div>
+        <div className="flex items-center gap-2">
+          <Label className="text-sm">Ordenar por</Label>
+          <Select value={sort} onValueChange={setSort}>
+            <SelectTrigger className="w-[160px] rounded-xl">
+              <SelectValue>{sort === "rating" ? "Mejor valorados" : "Más económicos"}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="rating">Mejor valorados</SelectItem>
+              <SelectItem value="price">Más económicos</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <AnimatePresence>
+          {filtered.map((b) => (
+            <BarberCard key={b.id} barber={b} onPick={onPick} />
+          ))}
+        </AnimatePresence>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const [view, setView] = useState("home");
+  // Guardamos objetos para facilitar uso en BookingForm y Dashboard
+  const [selectedBarber, setSelectedBarber] = useState(() => BARBERS.find((b) => b.name === "Pool German") || BARBERS[0]);
+  const [selectedService, setSelectedService] = useState(SERVICES[0]);
+  const [appointments, setAppointments] = useState([]);
+
+  const busySlots = useMemo(() => computeBusySlots(appointments), [appointments]);
+
+  function handleSubmit(a) {
+    const id = `${a.date}-${a.time}-${a.barber.id}`;
+    if (hasOverlap(appointments, a)) {
+      alert("Ese horario ya está reservado para ese barbero.");
+      return;
+    }
+    setAppointments((prev) => [...prev, { id, ...a }]);
+    setView("dashboard");
+  }
+
+  return (
+    <div className="min-h-screen bg-neutral-50 text-neutral-900">
+      <Navbar view={view} onChange={setView} />
+
+      <main className="max-w-6xl mx-auto px-4 py-6">
+        <AnimatePresence mode="wait">
+          {view === "home" && (
+            <motion.section key="home" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} className="grid md:grid-cols-2 gap-6 items-center">
+              <div className="space-y-4">
+                <h1 className="text-3xl md:text-4xl font-bold leading-tight">{BARBERSHOP_NAME} — Tu estilo, tu horario.</h1>
+                <p className="text-neutral-600">Reserva en segundos con los mejores barberos. Sigue tu historial de cortes, paga como prefieras y recibe recordatorios automáticos.</p>
+                <div className="flex gap-2">
+                  <Button className="rounded-2xl" onClick={() => setView("book")}>
+                    <Calendar className="mr-2 size-4" /> Reservar ahora
+                  </Button>
+                  <Button variant="outline" className="rounded-2xl" onClick={() => setView("services")}>
+                    <Scissors className="mr-2 size-4" /> Ver servicios
+                  </Button>
+                </div>
+                <div className="flex gap-3 pt-2">
+                  <div className="flex items-center gap-2 text-sm bg-white rounded-xl px-3 py-2 shadow-sm">
+                    <Star className="size-4" /> 4.9/5 promedio
+                  </div>
+                  <div className="flex items-center gap-2 text-sm bg-white rounded-xl px-3 py-2 shadow-sm">
+                    <Clock className="size-4" /> Recordatorios 24h
+                  </div>
+                  <div className="flex items-center gap-2 text-sm bg-white rounded-xl px-3 py-2 shadow-sm">
+                    <DollarSign className="size-4" /> Pagos y transferencias
+                  </div>
+                </div>
+              </div>
+              <div className="bg-white rounded-3xl p-4 shadow-sm border">
+                <Tabs defaultValue="step1" className="w-full">
+                  <TabsList className="grid grid-cols-3 rounded-2xl">
+                    <TabsTrigger value="step1">1. Barbero</TabsTrigger>
+                    <TabsTrigger value="step2">2. Servicio</TabsTrigger>
+                    <TabsTrigger value="step3">3. Fecha</TabsTrigger>
+                  </TabsList>
+                  <TabsContent value="step1" className="pt-4">
+                    <BarbersGrid onPick={(b) => { setSelectedBarber(b); setView("book"); }} />
+                  </TabsContent>
+                  <TabsContent value="step2" className="pt-4">
+                    <ServicesGrid selected={selectedService} onToggle={(s) => setSelectedService(s)} />
+                  </TabsContent>
+                  <TabsContent value="step3" className="pt-4">
+                    <div className="text-sm text-neutral-500">Continúa a "Reservar" para elegir fecha y hora.</div>
+                  </TabsContent>
+                </Tabs>
+              </div>
+            </motion.section>
+          )}
+
+          {view === "barbers" && (
+            <motion.section key="barbers" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+              <h2 className="text-2xl font-bold mb-4">Barberos</h2>
+              <BarbersGrid onPick={(b) => { setSelectedBarber(b); setView("book"); }} />
+            </motion.section>
+          )}
+
+          {view === "services" && (
+            <motion.section key="services" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+              <h2 className="text-2xl font-bold mb-4">Servicios</h2>
+              <ServicesGrid selected={selectedService} onToggle={(s) => setSelectedService(s)} />
+            </motion.section>
+          )}
+
+          {view === "book" && (
+            <motion.section key="book" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-4">
+              <div className="grid md:grid-cols-3 gap-4">
+                <Card className="md:col-span-2 rounded-2xl">
+                  <CardHeader>
+                    <CardTitle>Reserva</CardTitle>
+                    <CardDescription>Selecciona barbero y servicio</CardDescription>
+                  </CardHeader>
+                  <CardContent className="grid md:grid-cols-2 gap-3">
+                    <div className="space-y-2">
+                      <Label>Barbero</Label>
+                      <Select value={selectedBarber?.id} onValueChange={(id) => setSelectedBarber(BARBERS.find((b) => b.id === id))}>
+                        <SelectTrigger className="rounded-xl">
+                          <SelectValue>{selectedBarber?.name ?? "Elegir"}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {BARBERS.map((b) => (
+                            <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Servicio</Label>
+                      <Select value={selectedService?.id} onValueChange={(id) => setSelectedService(SERVICES.find((s) => s.id === id))}>
+                        <SelectTrigger className="rounded-xl">
+                          <SelectValue>{selectedService ? `${selectedService.name} — ${currency(selectedService.price)}` : "Elegir"}</SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {SERVICES.map((s) => (
+                            <SelectItem key={s.id} value={s.id}>{s.name} — {currency(s.price)}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card className="rounded-2xl">
+                  <CardHeader>
+                    <CardTitle>Resumen</CardTitle>
+                    <CardDescription>Verifica antes de confirmar</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-neutral-500">Barbero</span>
+                      <span className="font-medium">{selectedBarber ? selectedBarber.name : "—"}</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-neutral-500">Servicio</span>
+                      <span className="font-medium">{selectedService ? selectedService.name : "—"}</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-neutral-500">Precio</span>
+                      <span className="font-medium">{selectedService ? currency(selectedService.price) : "—"}</span>
+                    </div>
+                    <Button variant="outline" className="w-full mt-2 rounded-xl" onClick={() => setView("services")}>Cambiar servicio</Button>
+                  </CardContent>
+                </Card>
+              </div>
+
+              <BookingForm selectedBarber={selectedBarber} selectedService={selectedService} onSubmit={handleSubmit} busySlots={busySlots} />
+            </motion.section>
+          )}
+
+          {view === "dashboard" && (
+            <motion.section key="dashboard" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+              <h2 className="text-2xl font-bold mb-4">Panel de administración</h2>
+              <Dashboard appointments={appointments} />
+            </motion.section>
+          )}
+        </AnimatePresence>
+      </main>
+
+      <footer className="max-w-6xl mx-auto px-4 py-10 text-sm text-neutral-500">
+        <div className="flex flex-col md:flex-row items-center justify-between gap-2">
+          <div>© {new Date().getFullYear()} {BARBERSHOP_NAME}</div>
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-1"><ShieldIcon /> Cancelación 3h</div>
+            <div className="flex items-center gap-1"><LockIcon /> Pagos seguros</div>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+function ShieldIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-4" fill="currentColor" aria-hidden>
+      <path d="M12 2l7 4v6c0 5-3.5 9.5-7 10-3.5-.5-7-5-7-10V6l7-4z" />
+    </svg>
+  );
+}
+
+function LockIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-4" fill="currentColor" aria-hidden>
+      <path d="M17 8h-1V6a4 4 0 00-8 0v2H7a2 2 0 00-2 2v8a2 2 0 002 2h10a2 2 0 002-2v-8a2 2 0 00-2-2zm-6 0V6a3 3 0 116 0v2H11z" />
+    </svg>
+  );
+}
